@@ -53,6 +53,9 @@ jobs:
     environment: production
 
     steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
       - name: Configure SSH
         env:
           ECS_SSH_PRIVATE_KEY: ${{ secrets.ECS_SSH_PRIVATE_KEY }}
@@ -62,6 +65,22 @@ jobs:
           printf '%s\n' "$ECS_SSH_PRIVATE_KEY" > ~/.ssh/deploy_key
           printf '%s\n' "$ECS_KNOWN_HOSTS" > ~/.ssh/known_hosts
           chmod 600 ~/.ssh/deploy_key ~/.ssh/known_hosts
+
+      - name: Sync source
+        env:
+          ECS_HOST: ${{ secrets.ECS_HOST }}
+          ECS_USER: ${{ secrets.ECS_USER }}
+          ECS_SSH_PORT: ${{ secrets.ECS_SSH_PORT }}
+        run: |
+          rsync -az --delete --chown=blog:blog \
+            --exclude='.git/' \
+            --exclude='.env' \
+            --exclude='node_modules/' \
+            --exclude='dist/' \
+            --exclude='coverage/' \
+            --exclude='*.log' \
+            -e "ssh -i ~/.ssh/deploy_key -p $ECS_SSH_PORT -o IdentitiesOnly=yes" \
+            ./ "$ECS_USER@$ECS_HOST:/var/www/blog-serve/"
 
       - name: Deploy
         env:
@@ -73,4 +92,4 @@ jobs:
             -p "$ECS_SSH_PORT" \
             -o IdentitiesOnly=yes \
             "$ECS_USER@$ECS_HOST" \
-            'cd /var/www/blog-serve && bash deploy/deploy.sh'
+            'cd /var/www/blog-serve && SKIP_GIT_PULL=true bash deploy/deploy.sh'
