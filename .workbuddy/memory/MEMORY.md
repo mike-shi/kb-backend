@@ -1,7 +1,5 @@
 # blog-serve 项目长期笔记
 
-博客后端 API，基于 NestJS 12 + TypeScript 6（ESM）+ TypeORM + MySQL，pnpm 管理，部署在阿里云 ECS + RDS（Nginx 反代）。
-
 ## 硬性技术约定（必须遵守）
 - ESM 项目：相对导入一律带 `.js` 后缀；无 `__dirname`，用 `import.meta.dirname`。
 - 测试用 Vitest（非 Jest）：mock 用 `vi.fn()`；单测 `*.spec.ts` 与源码同目录，e2e 在 `test/*.e2e-spec.ts`（`npm test` / `npm run test:e2e`）。
@@ -40,3 +38,4 @@
 ## 状态
 - 分支 `fix/rsync-deployment`；KB 实现未提交（工作区有改动 + 未跟踪文件）。
 - `npm run lint` 的 `--type-aware` 在本机报 `Cannot find module '@oxlint-tsgolint/win32-x64/tsgolint.exe'`（pnpm 依赖缺失，环境问题非代码问题）；用 `npx oxlint src/` 不带 type-aware 可正常检查。
+
