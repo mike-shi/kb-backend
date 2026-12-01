@@ -23,8 +23,10 @@ else
   }
 fi
 
-run_as_app git fetch --all --tags --prune
-run_as_app git pull --ff-only
+if [ "${SKIP_GIT_PULL:-false}" != "true" ]; then
+  run_as_app git fetch --all --tags --prune
+  run_as_app git pull --ff-only
+fi
 
 run_as_app pnpm install --frozen-lockfile
 run_as_app pnpm test
