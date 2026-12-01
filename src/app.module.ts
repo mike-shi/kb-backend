@@ -1,37 +1,51 @@
 import { Module } from '@nestjs/common';
+import { ConfigModule, ConfigService } from '@nestjs/config';
 import { createObserveModule } from '@nestjs/observe';
+import { TypeOrmModule } from '@nestjs/typeorm';
 import { AppController } from './app.controller.js';
 import { AppService } from './app.service.js';
+import { validateEnvironment } from './config/environment.js';
+import { HealthModule } from './health/health.module.js';
 import { ArticleModule } from './modules/article/article.module.js';
-import { TypeOrmModule } from '@nestjs/typeorm';
-import { UserModule } from './modules/user/user.module.js';
 import { TagModule } from './modules/tag/tag.module.js';
+import { UserModule } from './modules/user/user.module.js';
 
 export const { ObserveModule, ObserveInstrument } = createObserveModule();
 
 @Module({
   imports: [
-    // Distributed tracing, auto-correlated logs, request/job metrics, error
-    // telemetry, alarms, and more — out of the box. Sign up at https://observe.nestjs.com,
-    // then run `npx @nestjs/observe link` to write your key pair into .env.
-    ObserveModule.forRoot({
-      appKey: process.env.OBSERVE_APP_KEY ?? 'YOUR_APP_KEY',
-      appSecret: process.env.OBSERVE_APP_SECRET ?? 'YOUR_APP_SECRET',
-      serviceId: 'blog-serve',
+    ConfigModule.forRoot({
+      isGlobal: true,
+      validate: validateEnvironment,
     }),
-    TypeOrmModule.forRoot({
-      type: 'mysql',
-      host: '0.0.0.0',
-      port: 3306,
-      username: 'root',
-      password: '888888',
-      database: 'test',
-      autoLoadEntities: true,
-      synchronize: true,
+    ObserveModule.forRoot({
+      enabled:
+        process.env.NODE_ENV === 'production' &&
+        Boolean(process.env.OBSERVE_APP_KEY && process.env.OBSERVE_APP_SECRET),
+      appKey: process.env.OBSERVE_APP_KEY ?? '',
+      appSecret: process.env.OBSERVE_APP_SECRET ?? '',
+      serviceId: 'blog-serve',
+      http: {
+        ignore: ['/health', '/ready'],
+      },
+    }),
+    TypeOrmModule.forRootAsync({
+      inject: [ConfigService],
+      useFactory: (config: ConfigService) => ({
+        type: 'mysql' as const,
+        host: config.getOrThrow<string>('DB_HOST'),
+        port: config.getOrThrow<number>('DB_PORT'),
+        username: config.getOrThrow<string>('DB_USERNAME'),
+        password: config.getOrThrow<string>('DB_PASSWORD'),
+        database: config.getOrThrow<string>('DB_DATABASE'),
+        autoLoadEntities: true,
+        synchronize: config.getOrThrow<boolean>('DB_SYNCHRONIZE'),
+      }),
     }),
     ArticleModule,
     UserModule,
     TagModule,
+    HealthModule,
   ],
   controllers: [AppController],
   providers: [AppService],

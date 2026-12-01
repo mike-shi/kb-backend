@@ -1,0 +1,22 @@
+[Unit]
+Description=Blog NestJS API
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=blog
+Group=blog
+WorkingDirectory=/var/www/blog-serve
+Environment=NODE_ENV=production
+Environment=PORT=3000
+ExecStart=/usr/bin/node --env-file=/var/www/blog-serve/.env /var/www/blog-serve/dist/main.js
+Restart=always
+RestartSec=5
+KillSignal=SIGTERM
+TimeoutStopSec=30
+NoNewPrivileges=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

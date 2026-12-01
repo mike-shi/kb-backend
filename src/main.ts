@@ -1,31 +1,44 @@
+import { ConsoleLogger } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import { NestFactory } from '@nestjs/core';
-import { AppModule, ObserveInstrument } from './app.module.js';
-import { TransformInterceptor } from './interceptor/transform/transform.interceptor.js';
-import { ValidationPipe } from '@nestjs/common';
+import type { NestExpressApplication } from '@nestjs/platform-express';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
+import { AppModule, ObserveInstrument } from './app.module.js';
+import { configureApp } from './app.setup.js';
 
 async function bootstrap() {
-  const app = await NestFactory.create(AppModule, {
+  const app = await NestFactory.create<NestExpressApplication>(AppModule, {
     instrument: ObserveInstrument,
+    logger: new ConsoleLogger({
+      json: true,
+      logLevels: ['log', 'warn', 'error', 'fatal'],
+      redact: ['password', 'authorization'],
+    }),
   });
-  app.useGlobalPipes(new ValidationPipe());
-  app.useGlobalInterceptors(new TransformInterceptor());
+  const config = app.get(ConfigService);
 
-  const options = new DocumentBuilder()
-    .setTitle('blog-serve')
-    .setDescription('接口文档')
-    .setVersion('1.0')
-    .addBearerAuth()
-    .build();
+  configureApp(app);
+  app.enableShutdownHooks();
 
-  app.enableCors({
-    origin: 'http://127.0.0.1:3000', // 不能是 *（如果涉及 credentials）
-    allowedHeaders: ['Content-Type', 'Accept', 'Authorization'], // ← 关键
-  });
-  const document = SwaggerModule.createDocument(app, options);
-  SwaggerModule.setup('swagger-doc', app, document);
+  if (config.getOrThrow<boolean>('SWAGGER_ENABLED')) {
+    const options = new DocumentBuilder()
+      .setTitle('blog-serve')
+      .setDescription('博客服务接口文档')
+      .setVersion('1.0')
+      .addBearerAuth()
+      .build();
+    const document = SwaggerModule.createDocument(app, options);
+    SwaggerModule.setup('swagger-doc', app, document);
+  }
 
+  const server = app.getHttpServer();
+  server.keepAliveTimeout = 65_000;
+  server.headersTimeout = 66_000;
 
-  await app.listen(process.env.PORT ?? 3000);
+  await app.listen(
+    config.getOrThrow<number>('PORT'),
+    config.getOrThrow<string>('HOST'),
+  );
 }
+
 await bootstrap();

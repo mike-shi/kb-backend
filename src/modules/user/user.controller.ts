@@ -1,29 +1,27 @@
-import { Body, Controller, Post } from '@nestjs/common';
+import { Body, Controller, HttpCode, Post } from '@nestjs/common';
 import { ApiBody, ApiOkResponse } from '@nestjs/swagger';
-import { RegisterDTO } from './dto/register.dto.js';
-import { UserInfoResponse } from './vo/user-info.vo.js';
-import { UserService } from './user.service.js';
 import { LoginDTO } from './dto/login.dto.js';
-import { TokenResponse } from './vo/token.vo.js';
+import { RegisterDTO } from './dto/register.dto.js';
+import { UserService } from './user.service.js';
+import { UserInfoResponse, type UserInfoVO } from './vo/user-info.vo.js';
+import { TokenResponse, type TokenVO } from './vo/token.vo.js';
 
 @Controller('user')
 export class UserController {
-  constructor(private userService: UserService) {}
+  constructor(private readonly userService: UserService) {}
 
   @ApiBody({ type: RegisterDTO })
   @ApiOkResponse({ description: '注册', type: UserInfoResponse })
   @Post('register')
-  async register(@Body() registerDTO: RegisterDTO): Promise<UserInfoResponse> {
-    return this.userService.register(registerDTO);
+  register(@Body() registerDto: RegisterDTO): Promise<UserInfoVO> {
+    return this.userService.register(registerDto);
   }
 
   @ApiBody({ type: LoginDTO })
-  @ApiOkResponse({ description: '登陆', type: TokenResponse })
+  @ApiOkResponse({ description: '登录', type: TokenResponse })
+  @HttpCode(200)
   @Post('login')
-  async login(
-    @Body() loginDTO: LoginDTO
-  ): Promise<any> {
-    return this.userService.login(loginDTO)
+  login(@Body() loginDto: LoginDTO): Promise<TokenVO> {
+    return this.userService.login(loginDto);
   }
-
 }

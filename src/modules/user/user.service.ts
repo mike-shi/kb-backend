@@ -1,67 +1,79 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
-import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
-import { User } from './entity/user.entity.js';
-import { RegisterDTO } from './dto/register.dto.js';
-import * as crypto from 'crypto';
-import { LoginDTO } from './dto/login.dto.js';
+import {
+  BadRequestException,
+  ConflictException,
+  Injectable,
+  UnauthorizedException,
+} from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
+import { InjectRepository } from '@nestjs/typeorm';
+import * as crypto from 'node:crypto';
+import { QueryFailedError, Repository } from 'typeorm';
+import { LoginDTO } from './dto/login.dto.js';
+import { RegisterDTO } from './dto/register.dto.js';
+import { User } from './entity/user.entity.js';
+import type { TokenVO } from './vo/token.vo.js';
+import type { UserInfoVO } from './vo/user-info.vo.js';
+
+const DUMMY_SALT = 'ZHVtbXk=';
+const PASSWORD_HASH_PREFIX = 'pbkdf2-sha256$210000$';
+const DUMMY_PASSWORD_HASH = `${PASSWORD_HASH_PREFIX}${Buffer.alloc(32).toString('base64')}`;
 
 @Injectable()
 export class UserService {
   constructor(
     @InjectRepository(User)
     private readonly userRepository: Repository<User>,
-
     private readonly jwtService: JwtService,
   ) {}
 
-  async checkRegisterForm(registerDTO: RegisterDTO): Promise<any> {
-    if (registerDTO.password !== registerDTO.passwordRepeat) {
-      throw new NotFoundException('两次输入的密码不一致，请检查');
+  async checkRegisterForm(registerDto: RegisterDTO): Promise<void> {
+    if (registerDto.password !== registerDto.passwordRepeat) {
+      throw new BadRequestException('两次输入的密码不一致');
     }
-    const { mobile } = registerDTO;
-    const hasUser = await this.userRepository.findOne({ where: { mobile } });
+
+    const hasUser = await this.userRepository.findOne({
+      where: { mobile: registerDto.mobile },
+    });
     if (hasUser) {
-      throw new NotFoundException('用户已存在');
+      throw new ConflictException('用户已存在');
     }
   }
 
-  // 登陆校验用户信息
-  async checkLoginForm(loginDTO: LoginDTO): Promise<any> {
-    const { mobile, password } = loginDTO;
+  async checkLoginForm(loginDto: LoginDTO): Promise<User> {
     const user = await this.userRepository
       .createQueryBuilder('user')
       .addSelect('user.salt')
       .addSelect('user.password')
-      .where('user.mobile = :mobile', { mobile })
+      .where('user.mobile = :mobile', { mobile: loginDto.mobile })
       .getOne();
 
-    if (!user) {
-      throw new NotFoundException('用户不存在');
+    const passwordMatches = await verifyPassword(
+      loginDto.password,
+      user?.salt ?? DUMMY_SALT,
+      user?.password ?? DUMMY_PASSWORD_HASH,
+    );
+
+    if (!passwordMatches || !user) {
+      throw new UnauthorizedException('手机号或密码错误');
     }
-    const { password: dbPassword, salt } = user;
-    const currentHashPassword = encryptPassword(password, salt);
-    if (currentHashPassword !== dbPassword) {
-      throw new NotFoundException('密码错误');
+
+    if (!user.password.startsWith(PASSWORD_HASH_PREFIX)) {
+      const salt = makeSalt();
+      await this.userRepository.update(
+        { id: user.id },
+        {
+          salt,
+          password: await encryptPassword(loginDto.password, salt),
+        },
+      );
     }
 
     return user;
   }
 
-  async certificate(user: User) {
-    const payload = {
-      id: user.id,
-      nickname: user.nickname,
-      mobile: user.mobile,
-    };
-    const token = this.jwtService.sign(payload);
-    return token;
-  }
-
-  async login(loginDTO: LoginDTO): Promise<any> {
-    const user = await this.checkLoginForm(loginDTO);
-    const token = await  this.certificate(user)
+  async login(loginDto: LoginDTO): Promise<TokenVO> {
+    const user = await this.checkLoginForm(loginDto);
+    const token = await this.certificate(user);
     return {
       info: {
         token,
@@ -69,37 +81,125 @@ export class UserService {
     };
   }
 
-  // 注册
-  async register(registerDTO: RegisterDTO): Promise<any> {
-    const { nickname, password, mobile } = registerDTO;
-    const salt = makeSalt(); // 制作密码盐
-    const hashPassword = encryptPassword(password, salt); // 加密密码
+  async register(registerDto: RegisterDTO): Promise<UserInfoVO> {
+    await this.checkRegisterForm(registerDto);
 
-    const newUser: User = new User();
-    newUser.nickname = nickname;
-    newUser.mobile = mobile;
-    newUser.password = hashPassword;
-    newUser.salt = salt;
-    return await this.userRepository.save(newUser);
+    const salt = makeSalt();
+    const password = await encryptPassword(registerDto.password, salt);
+
+    const newUser = this.userRepository.create({
+      nickname: registerDto.nickname,
+      mobile: registerDto.mobile,
+      password,
+      salt,
+    });
+    let savedUser: User;
+    try {
+      savedUser = await this.userRepository.save(newUser);
+    } catch (error) {
+      if (
+        error instanceof QueryFailedError &&
+        (
+          error as QueryFailedError & {
+            driverError?: { code?: string };
+          }
+        ).driverError?.code === 'ER_DUP_ENTRY'
+      ) {
+        throw new ConflictException('用户已存在');
+      }
+      throw error;
+    }
+
+    return {
+      info: {
+        id: savedUser.id,
+        nickname: savedUser.nickname,
+        mobile: savedUser.mobile,
+        createTime: savedUser.createTime,
+        updateTime: savedUser.updateTime,
+      },
+    };
+  }
+
+  private async certificate(user: User): Promise<string> {
+    return this.jwtService.signAsync({
+      id: user.id,
+      nickname: user.nickname,
+      mobile: user.mobile,
+    });
   }
 }
 
 export function makeSalt(): string {
-  return crypto.randomBytes(3).toString('base64');
+  return crypto.randomBytes(16).toString('base64');
 }
 
-/**
- * 使用盐加密明文密码
- * @param password 密码
- * @param salt 密码盐
- */
-export function encryptPassword(password: string, salt: string): string {
-  if (!password || !salt) {
-    return '';
+export function encryptPassword(
+  password: string,
+  salt: string,
+): Promise<string> {
+  return encryptWithParameters(password, salt, 210_000, 32, 'sha256').then(
+    (derivedKey) => `${PASSWORD_HASH_PREFIX}${derivedKey}`,
+  );
+}
+
+async function verifyPassword(
+  password: string,
+  salt: string,
+  storedHash: string,
+): Promise<boolean> {
+  if (storedHash.startsWith(PASSWORD_HASH_PREFIX)) {
+    const currentHash = await encryptPassword(password, salt);
+    return safeCompare(currentHash, storedHash);
   }
-  const tempSalt = Buffer.from(salt, 'base64');
+
+  // Existing users were hashed with the original project parameters.
+  const legacyHash = await encryptWithParameters(
+    password,
+    salt,
+    10_000,
+    16,
+    'sha1',
+  );
+  return safeCompare(legacyHash, storedHash);
+}
+
+function encryptWithParameters(
+  password: string,
+  salt: string,
+  iterations: number,
+  keyLength: number,
+  digest: 'sha1' | 'sha256',
+): Promise<string> {
+  return new Promise((resolve, reject) => {
+    if (!password || !salt) {
+      resolve('');
+      return;
+    }
+
+    const saltBuffer = Buffer.from(salt, 'base64');
+    crypto.pbkdf2(
+      password,
+      saltBuffer,
+      iterations,
+      keyLength,
+      digest,
+      (error, derivedKey) => {
+        if (error) {
+          reject(error);
+          return;
+        }
+        resolve(derivedKey.toString('base64'));
+      },
+    );
+  });
+}
+
+function safeCompare(current: string, expected: string): boolean {
+  const currentBuffer = Buffer.from(current);
+  const expectedBuffer = Buffer.from(expected);
   return (
-    // 10000 代表迭代次数 16代表长度
-    crypto.pbkdf2Sync(password, tempSalt, 10000, 16, 'sha1').toString('base64')
+    currentBuffer.length === expectedBuffer.length &&
+    crypto.timingSafeEqual(currentBuffer, expectedBuffer)
   );
 }
