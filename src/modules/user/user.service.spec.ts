@@ -128,6 +128,33 @@ describe('UserService', () => {
     );
   });
 
+  it('signs the JWT with the user role', async () => {
+    const salt = Buffer.from('jwt-salt').toString('base64');
+    const password = `pbkdf2-sha256$210000$${crypto
+      .pbkdf2Sync('password-123', Buffer.from(salt, 'base64'), 210_000, 32, 'sha256')
+      .toString('base64')}`;
+    const user = {
+      id: 9,
+      mobile: '13088888888',
+      nickname: '林晓',
+      role: 'admin',
+      salt,
+      password,
+    } as User;
+    userRepository.createQueryBuilder.mockReturnValue({
+      addSelect: vi.fn().mockReturnThis(),
+      where: vi.fn().mockReturnThis(),
+      getOne: vi.fn().mockResolvedValue(user),
+    });
+    jwtService.signAsync.mockResolvedValue('jwt-token');
+
+    await service.login({ mobile: user.mobile, password: 'password-123' });
+
+    expect(jwtService.signAsync).toHaveBeenCalledWith(
+      expect.objectContaining({ id: 9, nickname: '林晓', role: 'admin' }),
+    );
+  });
+
   it('uses the same error for an unknown account', async () => {
     userRepository.createQueryBuilder.mockReturnValue({
       addSelect: vi.fn().mockReturnThis(),

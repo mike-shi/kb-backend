@@ -29,6 +29,10 @@ export class User {
   @Column('text')
   nickname: string;
 
+  /** 角色：普通用户 / 管理员。管理员可访问审核中心 /kb/review/** */
+  @Column({ type: 'varchar', length: 10, default: 'user' })
+  role: 'user' | 'admin';
+
   @Column({ type: 'varchar', length: 20 })
   mobile: string;
 

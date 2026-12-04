@@ -115,6 +115,7 @@ export class UserService {
         id: savedUser.id,
         nickname: savedUser.nickname,
         mobile: savedUser.mobile,
+        role: savedUser.role ?? 'user',
         createTime: savedUser.createTime,
         updateTime: savedUser.updateTime,
       },
@@ -126,6 +127,7 @@ export class UserService {
       id: user.id,
       nickname: user.nickname,
       mobile: user.mobile,
+      role: user.role ?? 'user',
     });
   }
 }
