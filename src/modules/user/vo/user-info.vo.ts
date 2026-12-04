@@ -10,6 +10,9 @@ export class UserInfoItem {
   @ApiProperty({ description: '手机号', example: '13088888888' })
   mobile: string;
 
+  @ApiProperty({ description: '角色', enum: ['user', 'admin'], example: 'user' })
+  role: 'user' | 'admin';
+
   @ApiProperty({ description: '创建时间', example: '2026-12-01T00:00:00.000Z' })
   createTime: Date;
 

@@ -1,3 +1,4 @@
+import { BizError } from './biz-error.js';
 import { TransformInterceptor } from './transform.interceptor.js';
 import type { CallHandler, ExecutionContext } from '@nestjs/common';
 import { firstValueFrom, of } from 'rxjs';
@@ -23,6 +24,22 @@ describe('TransformInterceptor', () => {
       data: [{ id: 1 }],
       message: 'success',
     });
+  });
+
+  it('returns business error codes without the success envelope', async () => {
+    const interceptor = new TransformInterceptor();
+    const context = {
+      switchToHttp: () => ({
+        getRequest: () => ({ path: '/kb/review/tasks/r1/reject' }),
+      }),
+    } as ExecutionContext;
+    const next: CallHandler = {
+      handle: () => of(new BizError(400, '驳回原因不能为空')),
+    };
+
+    await expect(
+      firstValueFrom(interceptor.intercept(context, next)),
+    ).resolves.toEqual({ code: 400, message: '驳回原因不能为空' });
   });
 
   it('leaves health responses unwrapped', async () => {

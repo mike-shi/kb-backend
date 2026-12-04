@@ -18,6 +18,7 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
       id: payload.id,
       mobile: payload.mobile,
       nickname: payload.nickname,
+      role: payload.role === 'admin' ? 'admin' : 'user',
     };
   }
 }
