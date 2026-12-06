@@ -101,6 +101,31 @@ describe('KB 第二阶段 HTTP 路由', () => {
       .expect(400);
   });
 
+  it('D-19：上传中文文件名不乱码（浏览器按 UTF-8 发送 filename）', async () => {
+    const boundary = '----kb-upload-boundary';
+    const chineseName = '测试附件.pdf';
+    // 手动构造 multipart：filename 里直接写 UTF-8 字节，复现浏览器的行为
+    const body = Buffer.concat([
+      Buffer.from(
+        `--${boundary}\r\n` +
+          `Content-Disposition: form-data; name="file"; filename="`,
+      ),
+      Buffer.from(chineseName, 'utf8'),
+      Buffer.from('"\r\nContent-Type: application/pdf\r\n\r\n'),
+      Buffer.from('%PDF-1.4 test'),
+      Buffer.from(`\r\n--${boundary}--\r\n`),
+    ]);
+
+    const res = await asUser()
+      .post('/kb/documents/d3/attachments')
+      .set('Content-Type', `multipart/form-data; boundary=${boundary}`)
+      .send(body)
+      .expect(200);
+
+    expect(res.body.data.name).toBe(chineseName);
+    expect(res.body.data.ext).toBe('PDF');
+  });
+
   it('N-11/N-13：通知按归属过滤，全部已读返回更新数量', async () => {
     const notes = await asUser().get('/kb/notifications').expect(200);
     expect(notes.body.data).toHaveLength(4);
