@@ -1,7 +1,11 @@
 import { BadRequestException, NotFoundException } from '@nestjs/common';
 import { KbStore } from '../data/kb-store.js';
 import type { JwtUser } from '../guards/admin.guard.js';
-import { KbDocumentService, type UploadedFileMeta } from './document.service.js';
+import {
+  decodeMultipartFilename,
+  KbDocumentService,
+  type UploadedFileMeta,
+} from './document.service.js';
 
 const lin: JwtUser = { id: 1, mobile: '13000000001', nickname: '林晓', role: 'user' };
 const zhou: JwtUser = { id: 2, mobile: '13000000002', nickname: '周敏', role: 'user' };
@@ -84,6 +88,25 @@ describe('KbDocumentService', () => {
     ).toThrow(BadRequestException);
     expect(() => service.removeAttachment('d3', attachment.id, lin)).not.toThrow();
     expect(() => service.removeAttachment('d3', attachment.id, lin)).toThrow(NotFoundException);
+  });
+
+  it('multipart 中文文件名按 latin1 解码后能还原', () => {
+    // 模拟 busboy：把 UTF-8 字节按 latin1 解读
+    const garbled = Buffer.from('附录说明.pdf', 'utf8').toString('latin1');
+    expect(garbled).not.toBe('附录说明.pdf');
+    expect(decodeMultipartFilename(garbled)).toBe('附录说明.pdf');
+
+    // 已是正确 Unicode 的文件名不能被二次转码
+    expect(decodeMultipartFilename('附录说明.pdf')).toBe('附录说明.pdf');
+    expect(decodeMultipartFilename('report.pdf')).toBe('report.pdf');
+
+    // Service 上传时使用的是还原后的名字
+    const attachment = service.addAttachment(
+      'd3',
+      { originalname: garbled, size: 1024, mimetype: 'application/pdf' },
+      lin,
+    );
+    expect(attachment.name).toBe('附录说明.pdf');
   });
 
   it('版本记录对无权用户返回 404', () => {
