@@ -195,16 +195,13 @@ export class KbDocumentService {
  * 还原 multipart/form-data 中被 latin1 解码的中文文件名。
  *
  * busboy（multer 底层）按 latin1 解析 filename，而浏览器以 UTF-8 发送，
- * 因此「附录.pdf」会变成「é™„éŒ„.pdf」这类乱码。把字符按 latin1 编回字节，
- * 再按 UTF-8 解码即可还原。
- *
- * 若原串已含 CJK 字符（说明已是正确解码的 Unicode），或转码后出现替换字符，
- * 则保持原样，避免二次转码破坏正确的文件名。
+ * 因此「附录.pdf」会变成乱码。把字符按 latin1 编回字节，再按 UTF-8 解码即可还原。
+ * 已含 CJK/假名/韩文字符（说明已是正确 Unicode）或转码出现替换字符时保持原样。
  */
 export function decodeMultipartFilename(name: string): string {
-  if ([...name].every((ch) => ch.charCodeAt(0) <= 0x7f)) return name; // 纯 ASCII，无需转换
+  if ([...name].every((ch) => ch.charCodeAt(0) <= 0x7f)) return name; // 纯 ASCII
   if (/[\u3040-\u30FF\u3400-\u9FFF\uAC00-\uD7AF\uF900-\uFAFF]/.test(name)) {
-    return name; // 已是正确解码的 Unicode 文件名
+    return name; // 已是正确解码的 Unicode
   }
   const decoded = Buffer.from(name, 'latin1').toString('utf8');
   return decoded.includes('\uFFFD') ? name : decoded;

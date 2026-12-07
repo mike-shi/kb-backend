@@ -390,15 +390,22 @@ export class KbStore {
     return task ? structuredClone(task) : undefined;
   }
 
+  /** R-12 统计卡：全部字段按当前审核任务列表真实计算，与 /review/tasks 保持一致 */
   getReviewStats(): KbReviewStats {
     const pending = this.reviewTasks.filter((task) => task.status === 'pending');
+    const processed = this.reviewTasks.filter((task) => task.status !== 'pending');
+    const waitingHours = this.reviewTasks
+      .map((task) => Number(task.waiting.match(/(\d+)\s*小时/)?.[1] ?? 0))
+      .filter((hours) => hours > 0);
     return {
       pending: pending.length,
-      processedToday: this.reviewTasks.filter((task) => task.status !== 'pending').length + 8,
-      approvedToday: this.reviewTasks.filter((task) => task.status === 'approved').length + 7,
-      rejectedToday: this.reviewTasks.filter((task) => task.status === 'rejected').length + 1,
-      avgHours: 3.2,
-      overdue: pending.filter((task) => this.isOverdue(task)).length + 1,
+      processedToday: processed.length,
+      approvedToday: this.reviewTasks.filter((task) => task.status === 'approved').length,
+      rejectedToday: this.reviewTasks.filter((task) => task.status === 'rejected').length,
+      avgHours: waitingHours.length
+        ? Math.round((waitingHours.reduce((sum, h) => sum + h, 0) / waitingHours.length) * 10) / 10
+        : 0,
+      overdue: pending.filter((task) => this.isOverdue(task)).length,
     };
   }
 

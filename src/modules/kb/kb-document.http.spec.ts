@@ -86,6 +86,13 @@ describe('KB 第二阶段 HTTP 路由', () => {
     const tasks = await asAdmin().get('/kb/review/tasks').expect(200);
     expect(tasks.body.data).toHaveLength(4);
     expect(tasks.body.data[0].waiting).toBe('29 小时');
+
+    // 统计卡数字与任务列表真实状态一致，不含原型占位基数
+    const stats = await asAdmin().get('/kb/review/stats').expect(200);
+    expect(stats.body.data).toEqual({
+      pending: 4, processedToday: 0, approvedToday: 0, rejectedToday: 0,
+      avgHours: 13.8, overdue: 1,
+    });
   });
 
   it('R-16：驳回原因为空返回 HTTP 200 + 业务码 400', async () => {
