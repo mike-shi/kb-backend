@@ -86,6 +86,13 @@ describe('KB 第二阶段 HTTP 路由', () => {
     const tasks = await asAdmin().get('/kb/review/tasks').expect(200);
     expect(tasks.body.data).toHaveLength(4);
     expect(tasks.body.data[0].waiting).toBe('29 小时');
+
+    // 统计卡数字与任务列表真实状态一致，不含原型占位基数
+    const stats = await asAdmin().get('/kb/review/stats').expect(200);
+    expect(stats.body.data).toEqual({
+      pending: 4, processedToday: 0, approvedToday: 0, rejectedToday: 0,
+      avgHours: 13.8, overdue: 1,
+    });
   });
 
   it('R-16：驳回原因为空返回 HTTP 200 + 业务码 400', async () => {
@@ -99,6 +106,31 @@ describe('KB 第二阶段 HTTP 路由', () => {
       .post('/kb/documents')
       .send({ title: 'X', category: '技术方案', clearance: '绝密', bodyHtml: '<p>x</p>' })
       .expect(400);
+  });
+
+  it('D-19：上传中文文件名不乱码（浏览器按 UTF-8 发送 filename）', async () => {
+    const boundary = '----kb-upload-boundary';
+    const chineseName = '测试附件.pdf';
+    // 手动构造 multipart：filename 里直接写 UTF-8 字节，复现浏览器的行为
+    const body = Buffer.concat([
+      Buffer.from(
+        `--${boundary}\r\n` +
+          `Content-Disposition: form-data; name="file"; filename="`,
+      ),
+      Buffer.from(chineseName, 'utf8'),
+      Buffer.from('"\r\nContent-Type: application/pdf\r\n\r\n'),
+      Buffer.from('%PDF-1.4 test'),
+      Buffer.from(`\r\n--${boundary}--\r\n`),
+    ]);
+
+    const res = await asUser()
+      .post('/kb/documents/d3/attachments')
+      .set('Content-Type', `multipart/form-data; boundary=${boundary}`)
+      .send(body)
+      .expect(200);
+
+    expect(res.body.data.name).toBe(chineseName);
+    expect(res.body.data.ext).toBe('PDF');
   });
 
   it('N-11/N-13：通知按归属过滤，全部已读返回更新数量', async () => {
