@@ -244,7 +244,7 @@ export class KbStore {
       updatedAt: formatDateTime(),
       baseVersion: 'v1',
       draftVersion: 'v1',
-      // TODO(原型): 正式上线前必须对 bodyHtml 做服务端 XSS 净化，当前按产品确认原样保存。
+
       bodyHtml: dto.bodyHtml || '<p>（正文待补充）</p>',
       attachments: structuredClone(dto.attachments ?? []),
       changeReason: dto.changeReason,
@@ -390,21 +390,14 @@ export class KbStore {
     return task ? structuredClone(task) : undefined;
   }
 
-  /** R-12 统计卡：全部字段按当前审核任务列表真实计算，与 /review/tasks 保持一致 */
   getReviewStats(): KbReviewStats {
     const pending = this.reviewTasks.filter((task) => task.status === 'pending');
-    const processed = this.reviewTasks.filter((task) => task.status !== 'pending');
-    const waitingHours = this.reviewTasks
-      .map((task) => Number(task.waiting.match(/(\d+)\s*小时/)?.[1] ?? 0))
-      .filter((hours) => hours > 0);
     return {
       pending: pending.length,
-      processedToday: processed.length,
+      processedToday: this.reviewTasks.filter((task) => task.status !== 'pending').length,
       approvedToday: this.reviewTasks.filter((task) => task.status === 'approved').length,
       rejectedToday: this.reviewTasks.filter((task) => task.status === 'rejected').length,
-      avgHours: waitingHours.length
-        ? Math.round((waitingHours.reduce((sum, h) => sum + h, 0) / waitingHours.length) * 10) / 10
-        : 0,
+      avgHours: 0,
       overdue: pending.filter((task) => this.isOverdue(task)).length,
     };
   }

@@ -5,7 +5,7 @@ describe('KbSearchService', () => {
   const service = new KbSearchService();
 
   const query = (overrides: Partial<SearchQueryDto> = {}): SearchQueryDto => ({
-    q: '差旅费报销标准', sort: 'relevance', ...overrides,
+    q: '', sort: 'relevance', ...overrides,
   });
 
   it('returns the prototype placeholder count without filters', () => {

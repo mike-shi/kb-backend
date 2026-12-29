@@ -10,6 +10,7 @@ import { ArticleModule } from './modules/article/article.module.js';
 import { TagModule } from './modules/tag/tag.module.js';
 import { UserModule } from './modules/user/user.module.js';
 import { KbModule } from './modules/kb/kb.module.js';
+import { KbAiModule } from './modules/kb/ai/kb-ai.module.js';
 
 export const { ObserveModule, ObserveInstrument } = createObserveModule();
 
@@ -48,6 +49,7 @@ export const { ObserveModule, ObserveInstrument } = createObserveModule();
     TagModule,
     HealthModule,
     KbModule,
+    KbAiModule,
   ],
   controllers: [AppController],
   providers: [AppService],

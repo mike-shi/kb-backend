@@ -12,11 +12,6 @@ export class HealthController {
     private readonly database: TypeOrmHealthIndicator,
   ) {}
 
-  @Get('health')
-  live() {
-    return { status: 'ok' };
-  }
-
   @Get('ready')
   @HealthCheck()
   ready() {

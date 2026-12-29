@@ -22,7 +22,7 @@ export class KbSearchService {
   }
 
   search(query: SearchQueryDto): SearchResponse {
-    const keyword = query.q ?? '差旅费报销标准';
+    const keyword = query.q ?? '';
 
     if (EMPTY_KEYWORD_PATTERN.test(keyword)) {
       return { items: [], total: 0, keyword };
@@ -55,8 +55,7 @@ export class KbSearchService {
     );
 
     return {
-      // 契约约定：无筛选时结果计数用原型占位值 36，有筛选时返回实际条数
-      total: hasFilter ? items.length : 36,
+      total: hasFilter ? items.length : 0,
       items: items.map((item) => ({
         ...item,
         snippet: highlight(item.snippet, keyword),
