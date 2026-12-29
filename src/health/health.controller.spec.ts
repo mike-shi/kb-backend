@@ -2,6 +2,11 @@ import { HealthController } from './health.controller.js';
 
 describe('HealthController', () => {
 
+  it('answers the liveness probe without touching the database', () => {
+    const controller = new HealthController({} as never, {} as never);
+    expect(controller.liveness()).toEqual({ status: 'ok' });
+  });
+
   it('runs a bounded database readiness check', async () => {
     const attempt = { withTimeout: vi.fn().mockResolvedValue('up') };
     const database = {
