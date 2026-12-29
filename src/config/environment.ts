@@ -62,6 +62,22 @@ export function validateEnvironment(
       1,
     ),
     SWAGGER_ENABLED: readBoolean(environment, 'SWAGGER_ENABLED', true),
+    DASHSCOPE_API_KEY: readString(environment, 'DASHSCOPE_API_KEY', ''),
+    DASHSCOPE_BASE_URL: readString(
+      environment,
+      'DASHSCOPE_BASE_URL',
+      'https://dashscope.aliyuncs.com/compatible-mode/v1',
+    ),
+    DASHSCOPE_EMBEDDING_MODEL: readString(
+      environment,
+      'DASHSCOPE_EMBEDDING_MODEL',
+      'text-embedding-v3',
+    ),
+    DASHSCOPE_CHAT_MODEL: readString(
+      environment,
+      'DASHSCOPE_CHAT_MODEL',
+      'qwen-plus',
+    ),
   };
 }
 

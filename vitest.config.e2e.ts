@@ -16,7 +16,7 @@ export default defineConfig({
       DB_DATABASE: 'blog_serve_test',
       DB_SYNCHRONIZE: 'true',
       CORS_ORIGINS: 'http://127.0.0.1:3000',
-      SWAGGER_ENABLED: 'false',
+      SWAGGER_ENABLED: 'true',
     },
   },
 });

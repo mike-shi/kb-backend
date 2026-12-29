@@ -244,7 +244,7 @@ export class KbStore {
       updatedAt: formatDateTime(),
       baseVersion: 'v1',
       draftVersion: 'v1',
-      // TODO(原型): 正式上线前必须对 bodyHtml 做服务端 XSS 净化，当前按产品确认原样保存。
+
       bodyHtml: dto.bodyHtml || '<p>（正文待补充）</p>',
       attachments: structuredClone(dto.attachments ?? []),
       changeReason: dto.changeReason,

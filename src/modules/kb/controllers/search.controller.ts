@@ -11,7 +11,8 @@ export class KbSearchController {
   @Get('results')
   @ApiOperation({ summary: 'S-01 检索结果（服务端分面过滤/排序/高亮）' })
   @ApiOkResponse({
-    description: 'items 为检索结果，snippet 中的关键词已用 <mark> 高亮；total 无筛选时为占位值 36',
+    description:
+      'items 为检索结果，snippet 中的关键词已用 <mark> 高亮；total 无筛选时为占位值 36',
     schema: {
       example: {
         items: [],
