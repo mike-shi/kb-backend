@@ -104,6 +104,19 @@ export class DownloadDto {
   title?: string;
 }
 
+/** 下载请求：优先使用 Dify fileId；仅传 title 时按已上传附件查找 */
+export class DownloadDto {
+  @ApiPropertyOptional({ description: 'Dify 文件 ID（对应 /v1/files/{file_id}/preview）', example: 'dify-file-1' })
+  @IsOptional()
+  @IsString()
+  fileId?: string;
+
+  @ApiPropertyOptional({ description: '知识标题或附件名，用于匹配已上传的 Dify 文件' })
+  @IsOptional()
+  @IsString()
+  title?: string;
+}
+
 export class IdParamDto {
   @ApiPropertyOptional({ description: '资源 id' })
   @IsString()
