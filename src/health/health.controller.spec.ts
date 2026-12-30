@@ -1,12 +1,10 @@
 import { HealthController } from './health.controller.js';
 
 describe('HealthController', () => {
-  it('reports process liveness without touching the database', () => {
-    const health = { check: vi.fn() };
-    const controller = new HealthController(health as never, {} as never);
 
-    expect(controller.live()).toEqual({ status: 'ok' });
-    expect(health.check).not.toHaveBeenCalled();
+  it('answers the liveness probe without touching the database', () => {
+    const controller = new HealthController({} as never, {} as never);
+    expect(controller.liveness()).toEqual({ status: 'ok' });
   });
 
   it('runs a bounded database readiness check', async () => {

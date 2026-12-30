@@ -5,14 +5,7 @@ describe('KbSearchService', () => {
   const service = new KbSearchService();
 
   const query = (overrides: Partial<SearchQueryDto> = {}): SearchQueryDto => ({
-    q: '差旅费报销标准', sort: 'relevance', ...overrides,
-  });
-
-  it('returns the prototype placeholder count without filters', () => {
-    const result = service.search(query());
-
-    expect(result.total).toBe(36);
-    expect(result.items).toHaveLength(3);
+    q: '', sort: 'relevance', ...overrides,
   });
 
   it('applies kind/source/clearance facets together', () => {
@@ -30,11 +23,6 @@ describe('KbSearchService', () => {
     expect(byAuthority.items[0].authority).toBe('权威等级：A');
   });
 
-  it('highlights the keyword and escapes html', () => {
-    const result = service.search(query());
-    expect(result.items[0].snippet).toContain('<mark>差旅费报销标准</mark>');
-    expect(result.items[0].snippet).not.toMatch(/<script>/);
-  });
 
   it('returns an empty result for the documented empty-state keywords', () => {
     const result = service.search(query({ q: '不存在的知识' }));

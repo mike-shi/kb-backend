@@ -24,12 +24,23 @@ describe('KbReviewService', () => {
     expect(service.tasks({ status: 'approved' }).map((task) => task.id)).toEqual(['r1']);
   });
 
-  it('统计卡与详情', () => {
+  it('统计卡与详情：统计数字与任务列表真实状态一致', () => {
     expect(service.stats()).toEqual({
-      pending: 4, processedToday: 8, approvedToday: 7, rejectedToday: 1, avgHours: 3.2, overdue: 2,
+      pending: 4, processedToday: 0, approvedToday: 0, rejectedToday: 0,
+      avgHours: 13.8, overdue: 1,
     });
     expect(service.detail('r1').title).toContain('低空空域');
     expect(() => service.detail('missing')).toThrow(NotFoundException);
+  });
+
+  it('通过/驳回后统计卡同步更新，与列表状态一致', () => {
+    service.approve('r1', { comment: 'OK' });
+    service.reject('r2', { reason: '补充依据' });
+    expect(service.stats()).toEqual({
+      pending: 2, processedToday: 2, approvedToday: 1, rejectedToday: 1,
+      avgHours: 13.8, overdue: 1,
+    });
+    expect(service.tasks({}).filter((task) => task.status !== 'pending')).toHaveLength(2);
   });
 
   it('通过审核只允许 pending 任务', () => {

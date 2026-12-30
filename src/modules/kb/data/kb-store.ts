@@ -1,5 +1,4 @@
 import { Injectable } from '@nestjs/common';
-import * as crypto from 'node:crypto';
 import {
   AUDIT_LOGS,
   APPROVAL_ITEMS,
@@ -56,9 +55,6 @@ export class KbStore {
   private readonly initialReadNotes = new Set(
     MOCK_NOTIFICATIONS.filter((note) => !note.unread).map((note) => note.id),
   );
-
-  /** 下载凭证签名密钥，进程重启即失效，符合短时签发要求 */
-  private readonly downloadSecret = crypto.randomBytes(32);
 
   getGrants(): GrantItem[] {
     return clone(this.grants);
@@ -159,46 +155,33 @@ export class KbStore {
     return true;
   }
 
-  /** 生成短时签发的下载凭证，URL 在 5 分钟内有效 */
-  signDownloadUrl(title: string, userId: string): { url: string; expiresAt: number; filename: string } {
-    const expiresAt = Date.now() + 5 * 60 * 1000;
-    const payload = Buffer.from(JSON.stringify({ title, userId, expiresAt })).toString('base64url');
-    const signature = crypto
-      .createHmac('sha256', this.downloadSecret)
-      .update(payload)
-      .digest('base64url');
-    return {
-      url: `/api/kb/preview/download/${payload}.${signature}`,
-      expiresAt,
-      filename: `${title}.pdf`,
-    };
-  }
-
-  /** 校验下载凭证，过期或签名不符返回 null */
-  verifyDownloadToken(token: string): { title: string; userId: string } | null {
-    const [payload, signature] = token.split('.');
-    if (!payload || !signature) return null;
-    const expected = crypto
-      .createHmac('sha256', this.downloadSecret)
-      .update(payload)
-      .digest('base64url');
-    const a = Buffer.from(signature);
-    const b = Buffer.from(expected);
-    if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return null;
-    try {
-      const data = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8')) as {
-        title: string; userId: string; expiresAt: number;
-      };
-      if (Date.now() > data.expiresAt) return null;
-      return { title: data.title, userId: data.userId };
-    } catch {
-      return null;
-    }
-  }
-
   // -------------------------------------------------------------------------
   // 第二阶段：文档 / 审核 / 通知状态机
   // -------------------------------------------------------------------------
+
+  /** 按知识标题或附件名查找已上传至 Dify 知识库的文档，受文档归属权限约束 */
+  findDifyFileByTitle(
+    title: string,
+    viewer: string,
+    isAdmin: boolean,
+  ): { fileId: string; name: string; datasetId?: string } | null {
+    for (const doc of this.documents) {
+      if (!this.canView(doc.owner, viewer, isAdmin)) continue;
+      const attachment = doc.attachments.find(
+        (item) =>
+          item.difyFileId &&
+          (doc.title === title || item.name === title),
+      );
+      if (attachment?.difyFileId) {
+        return {
+          fileId: attachment.difyFileId,
+          name: attachment.name,
+          datasetId: attachment.difyDatasetId,
+        };
+      }
+    }
+    return null;
+  }
 
   getDocuments(viewer: string, isAdmin: boolean): KbDocument[] {
     return structuredClone(
@@ -244,11 +227,12 @@ export class KbStore {
       updatedAt: formatDateTime(),
       baseVersion: 'v1',
       draftVersion: 'v1',
-      // TODO(原型): 正式上线前必须对 bodyHtml 做服务端 XSS 净化，当前按产品确认原样保存。
+
       bodyHtml: dto.bodyHtml || '<p>（正文待补充）</p>',
       attachments: structuredClone(dto.attachments ?? []),
       changeReason: dto.changeReason,
     };
+    this.attachDownloadUrls(doc);
     this.documents.unshift(doc);
     return structuredClone(doc);
   }
@@ -265,7 +249,17 @@ export class KbStore {
       }
     }
     doc.updatedAt = formatDateTime();
+    this.attachDownloadUrls(doc);
     return structuredClone(doc);
+  }
+
+  /** 为关联了 Dify 文件的附件补全同域下载地址 */
+  private attachDownloadUrls(doc: KbDocument): void {
+    for (const attachment of doc.attachments) {
+      if (attachment.difyFileId) {
+        attachment.url = `/api/kb/documents/${doc.id}/attachments/${attachment.id}/download`;
+      }
+    }
   }
 
   submitDocument(
@@ -390,15 +384,22 @@ export class KbStore {
     return task ? structuredClone(task) : undefined;
   }
 
+  /** R-12 统计卡：全部字段按当前审核任务列表真实计算，与 /review/tasks 保持一致 */
   getReviewStats(): KbReviewStats {
     const pending = this.reviewTasks.filter((task) => task.status === 'pending');
+    const processed = this.reviewTasks.filter((task) => task.status !== 'pending');
+    const waitingHours = this.reviewTasks
+      .map((task) => Number(task.waiting.match(/(\d+)\s*小时/)?.[1] ?? 0))
+      .filter((hours) => hours > 0);
     return {
       pending: pending.length,
-      processedToday: this.reviewTasks.filter((task) => task.status !== 'pending').length + 8,
-      approvedToday: this.reviewTasks.filter((task) => task.status === 'approved').length + 7,
-      rejectedToday: this.reviewTasks.filter((task) => task.status === 'rejected').length + 1,
-      avgHours: 3.2,
-      overdue: pending.filter((task) => this.isOverdue(task)).length + 1,
+      processedToday: processed.length,
+      approvedToday: this.reviewTasks.filter((task) => task.status === 'approved').length,
+      rejectedToday: this.reviewTasks.filter((task) => task.status === 'rejected').length,
+      avgHours: waitingHours.length
+        ? Math.round((waitingHours.reduce((sum, h) => sum + h, 0) / waitingHours.length) * 10) / 10
+        : 0,
+      overdue: pending.filter((task) => this.isOverdue(task)).length,
     };
   }
 

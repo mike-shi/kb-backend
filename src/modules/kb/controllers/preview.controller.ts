@@ -1,13 +1,12 @@
 import {
-  BadRequestException,
   Body,
   Controller,
   Get,
   HttpCode,
-  Param,
   Post,
   Query,
   Req,
+  Res,
   UseGuards,
 } from '@nestjs/common';
 import { AuthGuard } from '@nestjs/passport';
@@ -17,24 +16,18 @@ import {
   ApiOperation,
   ApiTags,
 } from '@nestjs/swagger';
-import type { Request } from 'express';
-import { KbStore } from '../data/kb-store.js';
-import { PreviewQueryDto } from '../dto/query.dto.js';
+import type { Request, Response } from 'express';
+import { DownloadDto, PreviewQueryDto } from '../dto/query.dto.js';
+import type { JwtUser } from '../guards/admin.guard.js';
 import { KbPreviewService } from '../services/preview.service.js';
+import { sendDifyFile } from './download-response.js';
 
-interface JwtUser {
-  id: number;
-  mobile: string;
-  nickname: string;
-}
+type AuthedRequest = Request & { user: JwtUser };
 
 @ApiTags('知识中心 - 预览')
 @Controller('kb/preview')
 export class KbPreviewController {
-  constructor(
-    private readonly service: KbPreviewService,
-    private readonly store: KbStore,
-  ) {}
+  constructor(private readonly service: KbPreviewService) {}
 
   @Get('meta')
   @ApiOperation({ summary: 'V-01 知识元信息' })
@@ -55,28 +48,19 @@ export class KbPreviewController {
     return this.service.content(query.title);
   }
 
+  /** 下载/导出：通过 Dify 知识库文档下载接口获取原始文件二进制流 */
   @Post('download')
   @HttpCode(200)
   @UseGuards(AuthGuard('jwt'))
   @ApiBearerAuth()
-  @ApiOperation({ summary: '申请下载凭证，URL 5 分钟内有效' })
-  @ApiOkResponse({ description: '返回短时签发的下载 URL，客户端须用同域 /api 前缀访问' })
-  download(@Body() body: PreviewQueryDto, @Req() request: Request) {
-    const title = body.title ?? '集团差旅费用管理办法（2026 版）';
-    if (!this.service.isKnown(title)) {
-      throw new BadRequestException('知识不存在或不可见');
-    }
-    const user = (request as Request & { user: JwtUser }).user;
-    return this.store.signDownloadUrl(title, user.mobile);
-  }
-
-  @Get('download/:token')
-  @ApiOperation({ summary: '校验下载凭证' })
-  verify(@Param('token') token: string) {
-    const result = this.service.download(token);
-    if (!result || result.expires) {
-      throw new BadRequestException('下载凭证无效或已过期');
-    }
-    return result;
+  @ApiOperation({ summary: '下载知识库文档（Dify /v1/datasets/{id}/documents/{docId}/download）' })
+  @ApiOkResponse({ description: '返回文件二进制流，Content-Type 与附件名由 Dify 文件决定' })
+  async download(
+    @Body() dto: DownloadDto,
+    @Req() request: AuthedRequest,
+    @Res() res: Response,
+  ): Promise<void> {
+    const { file, filename } = await this.service.download(dto, request.user);
+    sendDifyFile(res, file, filename);
   }
 }

@@ -8,7 +8,7 @@ export default defineConfig({
     include: ['**/*.e2e-spec.ts'],
     env: {
       NODE_ENV: 'test',
-      JWT_SECRET: 'test-only-jwt-secret-with-at-least-32-bytes',
+      JWT_SECRET: 'a1845d2f1146113c80b5f00b16b507597d90285e2164e6c3ac0bcf64b981236478d9bbc733cb5bfbc43e9a7482d295ee',
       DB_HOST: '127.0.0.1',
       DB_PORT: '3306',
       DB_USERNAME: 'root',
@@ -16,7 +16,7 @@ export default defineConfig({
       DB_DATABASE: 'blog_serve_test',
       DB_SYNCHRONIZE: 'true',
       CORS_ORIGINS: 'http://127.0.0.1:3000',
-      SWAGGER_ENABLED: 'false',
+      SWAGGER_ENABLED: 'true',
     },
   },
 });

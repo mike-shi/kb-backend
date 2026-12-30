@@ -108,7 +108,7 @@ describe('KbStore 第二阶段状态机', () => {
       draft: 2,
       pendingOverdue: 0,
     });
-    expect(store.getReviewStats().overdue).toBe(2); // r4 等待 29 小时 + 原型基数 1
+    expect(store.getReviewStats().overdue).toBe(1); // 仅 r4 等待 29 小时 ≥ 24 小时
   });
 
   it('通知按归属隔离：系统通知所有人可见，标记已读只影响本人', () => {

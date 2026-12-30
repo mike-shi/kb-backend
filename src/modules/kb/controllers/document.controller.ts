@@ -9,6 +9,7 @@ import {
   Post,
   Query,
   Req,
+  Res,
   UploadedFile,
   UseGuards,
   UseInterceptors,
@@ -24,8 +25,9 @@ import {
   ApiOperation,
   ApiTags,
 } from '@nestjs/swagger';
-import type { Request } from 'express';
+import type { Request, Response } from 'express';
 import type { JwtUser } from '../guards/admin.guard.js';
+import { sendDifyFile } from './download-response.js';
 import {
   CreateDocumentDto,
   DocumentQueryDto,
@@ -112,7 +114,7 @@ export class KbDocumentController {
     return this.service.versions(id, request.user);
   }
 
-  /** D-19 添加附件（原型阶段只存元信息） */
+  /** D-19 添加附件（上传到 Dify 知识库 create-by-file） */
   @Post(':id/attachments')
   @HttpCode(200)
   @UseInterceptors(FileInterceptor('file'))
@@ -120,29 +122,57 @@ export class KbDocumentController {
   @ApiBody({
     schema: {
       type: 'object',
-      properties: { file: { type: 'string', format: 'binary' } },
-      required: ['file'],
+      properties: {
+        file: { type: 'string', format: 'binary' },
+        datasetId: {
+          type: 'string',
+          description: 'Dify 目标知识库 ID（由前端传入）',
+          example: '39747a55-a5b2-4272-9f6f-d21b53f8a2d6',
+        },
+      },
+      required: ['file', 'datasetId'],
     },
   })
-  @ApiOperation({ summary: 'D-19 添加附件（≤100MB，PDF/Word/Markdown/Excel）' })
+  @ApiOperation({ summary: 'D-19 添加附件并导入 Dify 知识库（≤100MB，Dify 默认单文件 15MB）' })
   addAttachment(
     @Param('id') id: string,
     @UploadedFile() file: UploadedFileMeta,
+    @Body('datasetId') datasetId: string,
     @Req() request: AuthedRequest,
   ) {
-    return this.service.addAttachment(id, file, request.user);
+    return this.service.addAttachment(id, file, datasetId, request.user);
   }
 
-  /** 原型阶段的附件元信息端点，让模拟 URL 可访问 */
+  /** Dify 未返回签名 URL 时的附件元信息端点 */
   @Get(':id/attachments/:attachmentId')
   @ApiNotFoundResponse({ description: '附件不存在' })
-  @ApiOperation({ summary: '获取附件元信息（原型阶段无二进制）' })
+  @ApiOperation({ summary: '获取附件元信息' })
   getAttachment(
     @Param('id') id: string,
     @Param('attachmentId') attachmentId: string,
     @Req() request: AuthedRequest,
   ) {
     return this.service.getAttachment(id, attachmentId, request.user);
+  }
+
+  /** 下载附件：通过 Dify 知识库文档下载接口返回原始文件二进制流 */
+  @Get(':id/attachments/:attachmentId/download')
+  @ApiOperation({ summary: '下载附件（Dify 知识库文档下载接口，默认使用附件记录的 datasetId）' })
+  @ApiOkResponse({ description: '返回文件二进制流' })
+  async downloadAttachment(
+    @Param('id') id: string,
+    @Param('attachmentId') attachmentId: string,
+    @Query('datasetId') datasetId: string | undefined,
+    @Req() request: AuthedRequest,
+    @Res() res: Response,
+  ): Promise<void> {
+    const { file, filename } = await this.service.downloadAttachment(
+      id,
+      attachmentId,
+      request.user,
+      datasetId,
+    );
+    sendDifyFile(res, file, filename);
   }
 
   /** D-20 移除附件 */
