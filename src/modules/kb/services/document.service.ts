@@ -20,8 +20,12 @@ import type {
   KbVersionEvent,
 } from '../data/kb-document-mock.data.js';
 import type { JwtUser } from '../guards/admin.guard.js';
+import {
+  DifyFileClient,
+  type DifyDownloadedFile,
+} from './dify-file.client.js';
 
-/** multipart 上传文件的元信息（原型阶段不读取二进制内容） */
+/** multipart 上传文件的元信息 */
 export interface UploadedFileMeta {
   originalname: string;
   size: number;
@@ -31,7 +35,10 @@ export interface UploadedFileMeta {
 
 @Injectable()
 export class KbDocumentService {
-  constructor(private readonly store: KbStore) {}
+  constructor(
+    private readonly store: KbStore,
+    private readonly dify: DifyFileClient,
+  ) {}
 
   list(viewer: JwtUser, query: DocumentQueryDto): KbDocument[] {
     let docs = this.store.getDocuments(viewer.nickname, viewer.role === 'admin');
@@ -107,11 +114,18 @@ export class KbDocumentService {
     return this.store.getVersions(id);
   }
 
-  addAttachment(id: string, file: UploadedFileMeta, viewer: JwtUser): KbAttachment {
+  async addAttachment(
+    id: string,
+    file: UploadedFileMeta,
+    viewer: JwtUser,
+  ): Promise<KbAttachment> {
     const doc = this.store.getDocument(id, viewer.nickname, viewer.role === 'admin');
     if (!doc) throw new NotFoundException('文档不存在');
     if (doc.status !== 'draft' && doc.status !== 'rejected') {
       throw new BadRequestException('仅草稿或被驳回的文档可以添加附件');
+    }
+    if (!file?.buffer?.length) {
+      throw new BadRequestException('未接收到上传文件');
     }
 
     const name = decodeMultipartFilename(file.originalname);
@@ -124,15 +138,26 @@ export class KbDocumentService {
       throw new BadRequestException(`单个附件不能超过 ${KB_MAX_ATTACHMENT_MB}MB`);
     }
 
+    const uploaded = await this.dify.upload({
+      buffer: file.buffer,
+      filename: name,
+      mimetype: file.mimetype,
+      user: viewer.mobile,
+    });
+
     const attachmentId = `a-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+    const actualSizeMB =
+      Math.round(((uploaded.size ?? file.size) / (1024 * 1024)) * 100) / 100;
     const attachment: KbAttachment = {
       id: attachmentId,
       name,
       ext,
-      sizeMB: Math.max(sizeMB, 0.01),
+      sizeMB: Math.max(actualSizeMB, 0.01),
       version: 'v1',
       addedAt: formatDateTime(),
-      url: `/api/kb/documents/${id}/attachments/${attachmentId}`,
+      url: `/api/kb/documents/${id}/attachments/${attachmentId}/download`,
+      difyFileId: uploaded.id,
+      sourceUrl: uploaded.source_url ?? undefined,
     };
     if (!this.store.addAttachment(id, attachment)) {
       throw new NotFoundException('文档不存在');
@@ -140,7 +165,7 @@ export class KbDocumentService {
     return attachment;
   }
 
-  /** 原型阶段附件只存元信息，该端点让模拟 URL 可访问 */
+  /** 无 Dify 签名 URL 时的附件元信息端点 */
   getAttachment(id: string, attachmentId: string, viewer: JwtUser): KbAttachment {
     const doc = this.store.getDocument(id, viewer.nickname, viewer.role === 'admin');
     const attachment = doc?.attachments.find((item) => item.id === attachmentId);
@@ -164,6 +189,22 @@ export class KbDocumentService {
       throw new BadRequestException(`只有草稿或被驳回的文档可以${action}`);
     }
     return doc;
+  }
+
+  /** 通过 Dify /v1/files/{file_id}/preview 下载附件，受文档归属权限约束 */
+  async downloadAttachment(
+    id: string,
+    attachmentId: string,
+    viewer: JwtUser,
+  ): Promise<{ file: DifyDownloadedFile; filename: string }> {
+    const doc = this.store.getDocument(id, viewer.nickname, viewer.role === 'admin');
+    const attachment = doc?.attachments.find((item) => item.id === attachmentId);
+    if (!attachment) throw new NotFoundException('附件不存在');
+    if (!attachment.difyFileId) {
+      throw new BadRequestException('该附件未关联 Dify 文件，无法下载');
+    }
+    const file = await this.dify.download(attachment.difyFileId);
+    return { file, filename: attachment.name };
   }
 
   /** 入参只有元信息，id/addedAt 由后端补全 */

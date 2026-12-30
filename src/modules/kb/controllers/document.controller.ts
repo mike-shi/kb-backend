@@ -9,6 +9,7 @@ import {
   Post,
   Query,
   Req,
+  Res,
   UploadedFile,
   UseGuards,
   UseInterceptors,
@@ -24,8 +25,9 @@ import {
   ApiOperation,
   ApiTags,
 } from '@nestjs/swagger';
-import type { Request } from 'express';
+import type { Request, Response } from 'express';
 import type { JwtUser } from '../guards/admin.guard.js';
+import { sendDifyFile } from './download-response.js';
 import {
   CreateDocumentDto,
   DocumentQueryDto,
@@ -112,7 +114,7 @@ export class KbDocumentController {
     return this.service.versions(id, request.user);
   }
 
-  /** D-19 添加附件（原型阶段只存元信息） */
+  /** D-19 添加附件（转发至 Dify /v1/files/upload） */
   @Post(':id/attachments')
   @HttpCode(200)
   @UseInterceptors(FileInterceptor('file'))
@@ -133,16 +135,34 @@ export class KbDocumentController {
     return this.service.addAttachment(id, file, request.user);
   }
 
-  /** 原型阶段的附件元信息端点，让模拟 URL 可访问 */
+  /** Dify 未返回签名 URL 时的附件元信息端点 */
   @Get(':id/attachments/:attachmentId')
   @ApiNotFoundResponse({ description: '附件不存在' })
-  @ApiOperation({ summary: '获取附件元信息（原型阶段无二进制）' })
+  @ApiOperation({ summary: '获取附件元信息' })
   getAttachment(
     @Param('id') id: string,
     @Param('attachmentId') attachmentId: string,
     @Req() request: AuthedRequest,
   ) {
     return this.service.getAttachment(id, attachmentId, request.user);
+  }
+
+  /** 下载附件：代理 Dify GET /v1/files/{file_id}/preview 返回文件二进制流 */
+  @Get(':id/attachments/:attachmentId/download')
+  @ApiOperation({ summary: '下载附件（转发至 Dify /v1/files/{file_id}/preview）' })
+  @ApiOkResponse({ description: '返回文件二进制流' })
+  async downloadAttachment(
+    @Param('id') id: string,
+    @Param('attachmentId') attachmentId: string,
+    @Req() request: AuthedRequest,
+    @Res() res: Response,
+  ): Promise<void> {
+    const { file, filename } = await this.service.downloadAttachment(
+      id,
+      attachmentId,
+      request.user,
+    );
+    sendDifyFile(res, file, filename);
   }
 
   /** D-20 移除附件 */

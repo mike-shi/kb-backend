@@ -15,8 +15,12 @@ export interface KbAttachment {
   sizeMB: number;
   version: string;
   addedAt: string;
-  /** 后端可访问地址（原型阶段为模拟 URL） */
+  /** 同域稳定下载地址，实际内容由 Dify /v1/files/{file_id}/preview 代理返回 */
   url?: string;
+  /** Dify 上传返回的文件 ID，便于后续引用或清理 */
+  difyFileId?: string;
+  /** Dify 签发的短时下载 URL */
+  sourceUrl?: string;
 }
 
 export interface KbDocument {

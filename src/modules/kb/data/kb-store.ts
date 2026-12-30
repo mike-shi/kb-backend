@@ -1,5 +1,4 @@
 import { Injectable } from '@nestjs/common';
-import * as crypto from 'node:crypto';
 import {
   AUDIT_LOGS,
   APPROVAL_ITEMS,
@@ -56,9 +55,6 @@ export class KbStore {
   private readonly initialReadNotes = new Set(
     MOCK_NOTIFICATIONS.filter((note) => !note.unread).map((note) => note.id),
   );
-
-  /** 下载凭证签名密钥，进程重启即失效，符合短时签发要求 */
-  private readonly downloadSecret = crypto.randomBytes(32);
 
   getGrants(): GrantItem[] {
     return clone(this.grants);
@@ -159,46 +155,29 @@ export class KbStore {
     return true;
   }
 
-  /** 生成短时签发的下载凭证，URL 在 5 分钟内有效 */
-  signDownloadUrl(title: string, userId: string): { url: string; expiresAt: number; filename: string } {
-    const expiresAt = Date.now() + 5 * 60 * 1000;
-    const payload = Buffer.from(JSON.stringify({ title, userId, expiresAt })).toString('base64url');
-    const signature = crypto
-      .createHmac('sha256', this.downloadSecret)
-      .update(payload)
-      .digest('base64url');
-    return {
-      url: `/api/kb/preview/download/${payload}.${signature}`,
-      expiresAt,
-      filename: `${title}.pdf`,
-    };
-  }
-
-  /** 校验下载凭证，过期或签名不符返回 null */
-  verifyDownloadToken(token: string): { title: string; userId: string } | null {
-    const [payload, signature] = token.split('.');
-    if (!payload || !signature) return null;
-    const expected = crypto
-      .createHmac('sha256', this.downloadSecret)
-      .update(payload)
-      .digest('base64url');
-    const a = Buffer.from(signature);
-    const b = Buffer.from(expected);
-    if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return null;
-    try {
-      const data = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8')) as {
-        title: string; userId: string; expiresAt: number;
-      };
-      if (Date.now() > data.expiresAt) return null;
-      return { title: data.title, userId: data.userId };
-    } catch {
-      return null;
-    }
-  }
-
   // -------------------------------------------------------------------------
   // 第二阶段：文档 / 审核 / 通知状态机
   // -------------------------------------------------------------------------
+
+  /** 按知识标题或附件名查找已上传至 Dify 的文件，受文档归属权限约束 */
+  findDifyFileByTitle(
+    title: string,
+    viewer: string,
+    isAdmin: boolean,
+  ): { fileId: string; name: string } | null {
+    for (const doc of this.documents) {
+      if (!this.canView(doc.owner, viewer, isAdmin)) continue;
+      const attachment = doc.attachments.find(
+        (item) =>
+          item.difyFileId &&
+          (doc.title === title || item.name === title),
+      );
+      if (attachment?.difyFileId) {
+        return { fileId: attachment.difyFileId, name: attachment.name };
+      }
+    }
+    return null;
+  }
 
   getDocuments(viewer: string, isAdmin: boolean): KbDocument[] {
     return structuredClone(

@@ -78,6 +78,12 @@ export function validateEnvironment(
       'DASHSCOPE_CHAT_MODEL',
       'qwen-plus',
     ),
+    DIFY_API_BASE_URL: readString(
+      environment,
+      'DIFY_API_BASE_URL',
+      'https://api.dify.ai/v1',
+    ),
+    DIFY_API_KEY: readString(environment, 'DIFY_API_KEY', ''),
   };
 }
 
