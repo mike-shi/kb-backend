@@ -1,6 +1,6 @@
 import { ApiPropertyOptional } from '@nestjs/swagger';
 import { Transform } from 'class-transformer';
-import { IsArray, IsIn, IsInt, IsOptional, IsString, Min } from 'class-validator';
+import { IsArray, IsIn, IsInt, IsOptional, IsString, Matches, Min } from 'class-validator';
 
 /** Express query 中 ?kind=a 为字符串、?kind=a&kind=b 为数组，统一转成数组 */
 const toArray = ({ value }: { value: unknown }): unknown =>
@@ -84,18 +84,26 @@ export class PreviewQueryDto {
   title?: string;
 }
 
-/** 下载请求：优先使用 Dify fileId；仅传 title 时按已上传附件查找 */
+/** 下载请求：优先使用前端传入的 datasetId + fileId；仅传 title 时按已上传附件记录查找 */
 export class DownloadDto {
-  @ApiPropertyOptional({ description: 'Dify 文件 ID（对应 /v1/files/{file_id}/preview）', example: 'dify-file-1' })
+  @ApiPropertyOptional({ description: 'Dify 知识库文档 ID', example: 'a8e0e5b5-78c6-4130-a5ce-25feb0e0b4ac' })
   @IsOptional()
   @IsString()
+  @Matches(/^[A-Za-z0-9_-]+$/)
   fileId?: string;
+
+  @ApiPropertyOptional({ description: 'Dify 知识库 ID（由前端传入，优先于附件记录）', example: '39747a55-a5b2-4272-9f6f-d21b53f8a2d6' })
+  @IsOptional()
+  @IsString()
+  @Matches(/^[A-Za-z0-9_-]+$/)
+  datasetId?: string;
 
   @ApiPropertyOptional({ description: '知识标题或附件名，用于匹配已上传的 Dify 文件' })
   @IsOptional()
   @IsString()
   title?: string;
 }
+
 
 export class IdParamDto {
   @ApiPropertyOptional({ description: '资源 id' })

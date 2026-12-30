@@ -7,6 +7,7 @@ import {
   IsNumber,
   IsOptional,
   IsString,
+  Matches,
   Max,
   Min,
   ValidateNested,
@@ -53,6 +54,23 @@ export class AttachmentDto {
   @ApiProperty({ description: '附件版本', example: 'v1' })
   @IsString()
   version: string;
+
+  @ApiPropertyOptional({ description: 'Dify 知识库文档 id，有此字段才支持下载', example: 'a8e0e5b5-78c6-4130-a5ce-25feb0e0b4ac' })
+  @IsOptional()
+  @IsString()
+  @Matches(/^[A-Za-z0-9_-]+$/)
+  difyFileId?: string;
+
+  @ApiPropertyOptional({ description: 'Dify 知识库 id（上传时由前端传入）' })
+  @IsOptional()
+  @IsString()
+  @Matches(/^[A-Za-z0-9_-]+$/)
+  difyDatasetId?: string;
+
+  @ApiPropertyOptional({ description: 'Dify 签发的短时下载 URL' })
+  @IsOptional()
+  @IsString()
+  sourceUrl?: string;
 }
 
 export class CreateDocumentDto {

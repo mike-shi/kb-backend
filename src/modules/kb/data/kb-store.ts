@@ -159,12 +159,12 @@ export class KbStore {
   // 第二阶段：文档 / 审核 / 通知状态机
   // -------------------------------------------------------------------------
 
-  /** 按知识标题或附件名查找已上传至 Dify 的文件，受文档归属权限约束 */
+  /** 按知识标题或附件名查找已上传至 Dify 知识库的文档，受文档归属权限约束 */
   findDifyFileByTitle(
     title: string,
     viewer: string,
     isAdmin: boolean,
-  ): { fileId: string; name: string } | null {
+  ): { fileId: string; name: string; datasetId?: string } | null {
     for (const doc of this.documents) {
       if (!this.canView(doc.owner, viewer, isAdmin)) continue;
       const attachment = doc.attachments.find(
@@ -173,7 +173,11 @@ export class KbStore {
           (doc.title === title || item.name === title),
       );
       if (attachment?.difyFileId) {
-        return { fileId: attachment.difyFileId, name: attachment.name };
+        return {
+          fileId: attachment.difyFileId,
+          name: attachment.name,
+          datasetId: attachment.difyDatasetId,
+        };
       }
     }
     return null;
@@ -228,6 +232,7 @@ export class KbStore {
       attachments: structuredClone(dto.attachments ?? []),
       changeReason: dto.changeReason,
     };
+    this.attachDownloadUrls(doc);
     this.documents.unshift(doc);
     return structuredClone(doc);
   }
@@ -244,7 +249,17 @@ export class KbStore {
       }
     }
     doc.updatedAt = formatDateTime();
+    this.attachDownloadUrls(doc);
     return structuredClone(doc);
+  }
+
+  /** 为关联了 Dify 文件的附件补全同域下载地址 */
+  private attachDownloadUrls(doc: KbDocument): void {
+    for (const attachment of doc.attachments) {
+      if (attachment.difyFileId) {
+        attachment.url = `/api/kb/documents/${doc.id}/attachments/${attachment.id}/download`;
+      }
+    }
   }
 
   submitDocument(

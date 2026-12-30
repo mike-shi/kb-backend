@@ -35,13 +35,14 @@ export class KbPreviewService {
     return PREVIEW_CONTENT.default;
   }
 
-  /** 通过 Dify /v1/files/{file_id}/preview 下载文件，不再签发本地下载凭证 */
+  /** 通过 Dify 知识库文档下载接口获取原始文件，不再签发本地下载凭证 */
   async download(
     dto: DownloadDto,
     viewer: JwtUser,
   ): Promise<{ file: DifyDownloadedFile; filename: string }> {
     let fileId = dto.fileId;
     let filename = dto.title ?? '';
+    let datasetId = dto.datasetId;
 
     if (!fileId) {
       if (!dto.title) {
@@ -54,14 +55,18 @@ export class KbPreviewService {
       );
       if (!found) {
         throw new BadRequestException(
-          '未找到该知识对应的 Dify 文件，请传入 fileId 或先上传文件',
+          '未找到该知识对应的 Dify 知识库文档，请传入 fileId 或先上传文件',
         );
       }
       fileId = found.fileId;
       filename = found.name;
+      datasetId = datasetId || found.datasetId;
     }
 
-    const file = await this.dify.download(fileId);
+    if (!datasetId) {
+      throw new BadRequestException('缺少知识库 ID（datasetId），请由前端传入');
+    }
+    const file = await this.dify.downloadDocument(datasetId, fileId);
     return { file, filename: filename || `${fileId}.bin` };
   }
 
