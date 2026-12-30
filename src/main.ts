@@ -22,9 +22,9 @@ async function bootstrap() {
 
   if (config.getOrThrow<boolean>('SWAGGER_ENABLED')) {
     const options = new DocumentBuilder()
-      .setTitle('blog-serve')
-      .setDescription('博客服务接口文档')
-      .setVersion('1.0')
+      .setTitle('kb-serve')
+      .setDescription('知识库接口文档')
+      .setVersion('1.2')
       .addBearerAuth()
       .build();
     const document = SwaggerModule.createDocument(app, options);

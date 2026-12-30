@@ -26,14 +26,19 @@ describe('KbStore', () => {
     expect(store.isFavorite('2', 'r1')).toBe(false);
   });
 
-  it('signs a download URL that verifies and expires', () => {
-    const signed = store.signDownloadUrl('集团差旅费用管理办法', '13000000000');
-    const token = signed.url.split('/').pop() ?? '';
-
-    expect(store.verifyDownloadToken(token)).toEqual({
-      title: '集团差旅费用管理办法', userId: '13000000000',
+  it('finds a Dify file by title within viewer permission', () => {
+    store.addAttachment('d1', {
+      id: 'a-dify', name: '空域分类附录A.pdf', ext: 'PDF', sizeMB: 1,
+      version: 'v1', addedAt: '2026-12-04 09:10', difyFileId: 'dify-file-1',
     });
-    expect(store.verifyDownloadToken('tampered.token')).toBeNull();
+
+    expect(store.findDifyFileByTitle('空域分类附录A.pdf', '林晓', false)).toEqual({
+      fileId: 'dify-file-1', name: '空域分类附录A.pdf',
+    });
+    expect(store.findDifyFileByTitle('空域分类附录A.pdf', '周敏', false)).toBeNull();
+    expect(store.findDifyFileByTitle('空域分类附录A.pdf', '周敏', true)).toEqual({
+      fileId: 'dify-file-1', name: '空域分类附录A.pdf',
+    });
   });
 
   it('records an audit log on organization sync', () => {

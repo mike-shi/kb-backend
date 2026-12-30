@@ -42,6 +42,21 @@ describe('TransformInterceptor', () => {
     ).resolves.toEqual({ code: 400, message: '驳回原因不能为空' });
   });
 
+  it('leaves file download responses unwrapped', async () => {
+    const interceptor = new TransformInterceptor();
+    const context = {
+      switchToHttp: () => ({
+        getRequest: () => ({ path: '/kb/preview/download' }),
+        getResponse: () => ({ headersSent: true }),
+      }),
+    } as ExecutionContext;
+    const next: CallHandler = { handle: () => of(undefined) };
+
+    await expect(
+      firstValueFrom(interceptor.intercept(context, next)),
+    ).resolves.toBeUndefined();
+  });
+
   it('leaves health responses unwrapped', async () => {
     const interceptor = new TransformInterceptor();
     const context = {

@@ -11,6 +11,7 @@ import { KbNotificationController } from './controllers/notification.controller.
 import { KbReviewController } from './controllers/review.controller.js';
 import { KbStore } from './data/kb-store.js';
 import { AdminGuard } from './guards/admin.guard.js';
+import { DifyFileClient } from './services/dify-file.client.js';
 import { KbDocumentService } from './services/document.service.js';
 import { KbNotificationService } from './services/notification.service.js';
 import { KbReviewService } from './services/review.service.js';
@@ -36,7 +37,18 @@ describe('KB 第二阶段 HTTP 路由', () => {
         KbStore,
         AdminGuard,
         JwtStrategy,
-        { provide: ConfigService, useValue: { getOrThrow: () => TEST_SECRET } },
+        {
+          provide: ConfigService,
+          useValue: {
+            getOrThrow: (key: string) =>
+              ({
+                JWT_SECRET: TEST_SECRET,
+                DIFY_API_BASE_URL: 'https://api.dify.ai/v1',
+                DIFY_API_KEY: 'dataset-test-key',
+              })[key],
+          },
+        },
+        DifyFileClient,
         KbDocumentService,
         KbReviewService,
         KbNotificationService,
@@ -108,9 +120,35 @@ describe('KB 第二阶段 HTTP 路由', () => {
       .expect(400);
   });
 
-  it('D-19：上传中文文件名不乱码（浏览器按 UTF-8 发送 filename）', async () => {
+  it('D-19：转发到 Dify /v1/files/upload，附件下载转发到 /v1/files/{id}/preview', async () => {
     const boundary = '----kb-upload-boundary';
     const chineseName = '测试附件.pdf';
+    const sourceUrl = 'https://upload.dify.ai/files/dify-file-1?sign=test';
+    const pdfBytes = Buffer.from('%PDF-1.4 downloaded');
+    const fetchSpy = vi.fn(async (url: string) => {
+      if (String(url).endsWith('/preview')) {
+        return {
+          ok: true,
+          status: 200,
+          headers: new Headers({ 'content-type': 'application/pdf' }),
+          arrayBuffer: async () =>
+            pdfBytes.buffer.slice(pdfBytes.byteOffset, pdfBytes.byteOffset + pdfBytes.byteLength),
+        };
+      }
+      return {
+        ok: true,
+        status: 201,
+        json: async () => ({
+          id: 'dify-file-1',
+          name: chineseName,
+          size: 13,
+          extension: 'pdf',
+          source_url: sourceUrl,
+        }),
+      };
+    }) as unknown as typeof globalThis.fetch;
+    vi.stubGlobal('fetch', fetchSpy);
+
     // 手动构造 multipart：filename 里直接写 UTF-8 字节，复现浏览器的行为
     const body = Buffer.concat([
       Buffer.from(
@@ -123,14 +161,53 @@ describe('KB 第二阶段 HTTP 路由', () => {
       Buffer.from(`\r\n--${boundary}--\r\n`),
     ]);
 
-    const res = await asUser()
-      .post('/kb/documents/d3/attachments')
-      .set('Content-Type', `multipart/form-data; boundary=${boundary}`)
-      .send(body)
-      .expect(200);
+    try {
+      const res = await asUser()
+        .post('/kb/documents/d3/attachments')
+        .set('Content-Type', `multipart/form-data; boundary=${boundary}`)
+        .send(body)
+        .expect(200);
 
-    expect(res.body.data.name).toBe(chineseName);
-    expect(res.body.data.ext).toBe('PDF');
+      expect(res.body.data.name).toBe(chineseName);
+      expect(res.body.data.ext).toBe('PDF');
+      expect(res.body.data.difyFileId).toBe('dify-file-1');
+      expect(res.body.data.sourceUrl).toBe(sourceUrl);
+      expect(res.body.data.url).toBe(
+        `/api/kb/documents/d3/attachments/${res.body.data.id}/download`,
+      );
+
+      expect(fetchSpy).toHaveBeenCalledTimes(1);
+      const [url, init] = vi.mocked(fetchSpy).mock.calls[0];
+      expect(url).toBe('https://api.dify.ai/v1/files/upload');
+      expect(init?.headers).toMatchObject({
+        Authorization: 'Bearer dataset-test-key',
+      });
+      const form = init?.body as FormData;
+      expect((form.get('file') as File).name).toBe(chineseName);
+      expect(form.get('user')).toBe('13000000001');
+
+      const dl = await asUser()
+        .get(`/kb/documents/d3/attachments/${res.body.data.id}/download`)
+        .buffer(true)
+        .parse((response, callback) => {
+          const chunks: Buffer[] = [];
+          response.on('data', (chunk: Buffer) => chunks.push(chunk));
+          response.on('end', () => callback(null, Buffer.concat(chunks)));
+        })
+        .expect(200);
+
+      expect(dl.headers['content-type']).toContain('application/pdf');
+      expect(dl.headers['content-disposition']).toContain(
+        encodeURIComponent(chineseName),
+      );
+      expect(dl.body).toEqual(pdfBytes);
+      expect(fetchSpy).toHaveBeenCalledTimes(2);
+      expect(vi.mocked(fetchSpy).mock.calls[1][0]).toBe(
+        'https://api.dify.ai/v1/files/dify-file-1/preview',
+      );
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it('N-11/N-13：通知按归属过滤，全部已读返回更新数量', async () => {

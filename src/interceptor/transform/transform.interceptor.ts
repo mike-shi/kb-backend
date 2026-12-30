@@ -10,13 +10,21 @@ import { BizError } from './biz-error.js';
 @Injectable()
 export class TransformInterceptor implements NestInterceptor {
   intercept(context: ExecutionContext, next: CallHandler): Observable<any> {
-    const request = context.switchToHttp().getRequest<{ path?: string }>();
+    const http = context.switchToHttp();
+    const request = http.getRequest<{ path?: string }>();
     if (request.path === '/health' || request.path === '/ready') {
       return next.handle();
     }
 
+    // 文件下载等端点通过 @Res() 直接写出响应，不再包装为统一 JSON
+    const response =
+      typeof http.getResponse === 'function'
+        ? http.getResponse<{ headersSent?: boolean }>()
+        : undefined;
+
     return next.handle().pipe(
       map((data) => {
+        if (response?.headersSent) return data;
         if (data instanceof BizError) {
           return { code: data.code, message: data.message };
         }
