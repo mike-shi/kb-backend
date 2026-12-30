@@ -117,8 +117,13 @@ export class KbDocumentService {
   async addAttachment(
     id: string,
     file: UploadedFileMeta,
+    datasetId: string,
     viewer: JwtUser,
   ): Promise<KbAttachment> {
+    if (!datasetId) {
+      throw new BadRequestException('缺少知识库 ID（datasetId），请由前端传入');
+    }
+    assertSafeDatasetId(datasetId);
     const doc = this.store.getDocument(id, viewer.nickname, viewer.role === 'admin');
     if (!doc) throw new NotFoundException('文档不存在');
     if (doc.status !== 'draft' && doc.status !== 'rejected') {
@@ -138,26 +143,24 @@ export class KbDocumentService {
       throw new BadRequestException(`单个附件不能超过 ${KB_MAX_ATTACHMENT_MB}MB`);
     }
 
-    const uploaded = await this.dify.upload({
+    const created = await this.dify.createDocument({
       buffer: file.buffer,
       filename: name,
       mimetype: file.mimetype,
-      user: viewer.mobile,
+      datasetId,
     });
 
     const attachmentId = `a-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
-    const actualSizeMB =
-      Math.round(((uploaded.size ?? file.size) / (1024 * 1024)) * 100) / 100;
     const attachment: KbAttachment = {
       id: attachmentId,
       name,
       ext,
-      sizeMB: Math.max(actualSizeMB, 0.01),
+      sizeMB: Math.max(sizeMB, 0.01),
       version: 'v1',
       addedAt: formatDateTime(),
       url: `/api/kb/documents/${id}/attachments/${attachmentId}/download`,
-      difyFileId: uploaded.id,
-      sourceUrl: uploaded.source_url ?? undefined,
+      difyFileId: created.document.id,
+      difyDatasetId: datasetId,
     };
     if (!this.store.addAttachment(id, attachment)) {
       throw new NotFoundException('文档不存在');
@@ -191,23 +194,32 @@ export class KbDocumentService {
     return doc;
   }
 
-  /** 通过 Dify /v1/files/{file_id}/preview 下载附件，受文档归属权限约束 */
+  /** 通过 Dify 知识库文档下载接口获取附件，受文档归属权限约束；datasetId 可由前端覆盖 */
   async downloadAttachment(
     id: string,
     attachmentId: string,
     viewer: JwtUser,
+    datasetId?: string,
   ): Promise<{ file: DifyDownloadedFile; filename: string }> {
     const doc = this.store.getDocument(id, viewer.nickname, viewer.role === 'admin');
     const attachment = doc?.attachments.find((item) => item.id === attachmentId);
     if (!attachment) throw new NotFoundException('附件不存在');
     if (!attachment.difyFileId) {
-      throw new BadRequestException('该附件未关联 Dify 文件，无法下载');
+      throw new BadRequestException('该附件未关联 Dify 知识库文档，无法下载');
     }
-    const file = await this.dify.download(attachment.difyFileId);
+    if (datasetId) assertSafeDatasetId(datasetId);
+    const targetDatasetId = datasetId || attachment.difyDatasetId;
+    if (!targetDatasetId) {
+      throw new BadRequestException('缺少知识库 ID（datasetId），请由前端传入');
+    }
+    const file = await this.dify.downloadDocument(
+      targetDatasetId,
+      attachment.difyFileId,
+    );
     return { file, filename: attachment.name };
   }
 
-  /** 入参只有元信息，id/addedAt 由后端补全 */
+  /** 入参只有元信息，id/addedAt 由后端补全；携带 difyFileId 时可下载 */
   private toAttachment(item: AttachmentDto): KbAttachment {
     return {
       id: `a-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
@@ -216,6 +228,9 @@ export class KbDocumentService {
       sizeMB: item.sizeMB,
       version: item.version,
       addedAt: formatDateTime(),
+      difyFileId: item.difyFileId,
+      difyDatasetId: item.difyDatasetId,
+      sourceUrl: item.sourceUrl,
     };
   }
 
@@ -246,6 +261,12 @@ export function decodeMultipartFilename(name: string): string {
   }
   const decoded = Buffer.from(name, 'latin1').toString('utf8');
   return decoded.includes('\uFFFD') ? name : decoded;
+}
+
+function assertSafeDatasetId(value: string): void {
+  if (!/^[A-Za-z0-9_-]+$/.test(value)) {
+    throw new BadRequestException('非法的知识库 ID（datasetId）');
+  }
 }
 
 function normalizeExt(value: string): string {

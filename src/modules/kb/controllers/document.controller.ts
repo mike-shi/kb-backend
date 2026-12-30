@@ -114,7 +114,7 @@ export class KbDocumentController {
     return this.service.versions(id, request.user);
   }
 
-  /** D-19 添加附件（转发至 Dify /v1/files/upload） */
+  /** D-19 添加附件（上传到 Dify 知识库 create-by-file） */
   @Post(':id/attachments')
   @HttpCode(200)
   @UseInterceptors(FileInterceptor('file'))
@@ -122,17 +122,25 @@ export class KbDocumentController {
   @ApiBody({
     schema: {
       type: 'object',
-      properties: { file: { type: 'string', format: 'binary' } },
-      required: ['file'],
+      properties: {
+        file: { type: 'string', format: 'binary' },
+        datasetId: {
+          type: 'string',
+          description: 'Dify 目标知识库 ID（由前端传入）',
+          example: '39747a55-a5b2-4272-9f6f-d21b53f8a2d6',
+        },
+      },
+      required: ['file', 'datasetId'],
     },
   })
-  @ApiOperation({ summary: 'D-19 添加附件（≤100MB，PDF/Word/Markdown/Excel）' })
+  @ApiOperation({ summary: 'D-19 添加附件并导入 Dify 知识库（≤100MB，Dify 默认单文件 15MB）' })
   addAttachment(
     @Param('id') id: string,
     @UploadedFile() file: UploadedFileMeta,
+    @Body('datasetId') datasetId: string,
     @Req() request: AuthedRequest,
   ) {
-    return this.service.addAttachment(id, file, request.user);
+    return this.service.addAttachment(id, file, datasetId, request.user);
   }
 
   /** Dify 未返回签名 URL 时的附件元信息端点 */
@@ -147,13 +155,14 @@ export class KbDocumentController {
     return this.service.getAttachment(id, attachmentId, request.user);
   }
 
-  /** 下载附件：代理 Dify GET /v1/files/{file_id}/preview 返回文件二进制流 */
+  /** 下载附件：通过 Dify 知识库文档下载接口返回原始文件二进制流 */
   @Get(':id/attachments/:attachmentId/download')
-  @ApiOperation({ summary: '下载附件（转发至 Dify /v1/files/{file_id}/preview）' })
+  @ApiOperation({ summary: '下载附件（Dify 知识库文档下载接口，默认使用附件记录的 datasetId）' })
   @ApiOkResponse({ description: '返回文件二进制流' })
   async downloadAttachment(
     @Param('id') id: string,
     @Param('attachmentId') attachmentId: string,
+    @Query('datasetId') datasetId: string | undefined,
     @Req() request: AuthedRequest,
     @Res() res: Response,
   ): Promise<void> {
@@ -161,6 +170,7 @@ export class KbDocumentController {
       id,
       attachmentId,
       request.user,
+      datasetId,
     );
     sendDifyFile(res, file, filename);
   }

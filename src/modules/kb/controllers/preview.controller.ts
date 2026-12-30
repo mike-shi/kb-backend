@@ -48,12 +48,12 @@ export class KbPreviewController {
     return this.service.content(query.title);
   }
 
-  /** 下载/导出：代理 Dify GET /v1/files/{file_id}/preview 返回文件二进制流 */
+  /** 下载/导出：通过 Dify 知识库文档下载接口获取原始文件二进制流 */
   @Post('download')
   @HttpCode(200)
   @UseGuards(AuthGuard('jwt'))
   @ApiBearerAuth()
-  @ApiOperation({ summary: '下载文件（转发至 Dify /v1/files/{file_id}/preview）' })
+  @ApiOperation({ summary: '下载知识库文档（Dify /v1/datasets/{id}/documents/{docId}/download）' })
   @ApiOkResponse({ description: '返回文件二进制流，Content-Type 与附件名由 Dify 文件决定' })
   async download(
     @Body() dto: DownloadDto,

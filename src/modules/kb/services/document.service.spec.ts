@@ -2,9 +2,9 @@ import { BadGatewayException, BadRequestException, NotFoundException } from '@ne
 import { KbStore } from '../data/kb-store.js';
 import type { JwtUser } from '../guards/admin.guard.js';
 import type {
+  DifyCreateDocumentResult,
   DifyDownloadedFile,
   DifyFileClient,
-  DifyUploadedFile,
 } from './dify-file.client.js';
 import {
   decodeMultipartFilename,
@@ -19,18 +19,19 @@ const admin: JwtUser = { id: 3, mobile: '13000000003', nickname: '管理员', ro
 describe('KbDocumentService', () => {
   let store: KbStore;
   let service: KbDocumentService;
-  let dify: { upload: ReturnType<typeof vi.fn>; download: ReturnType<typeof vi.fn> };
+  let dify: {
+    createDocument: ReturnType<typeof vi.fn>;
+    downloadDocument: ReturnType<typeof vi.fn>;
+  };
 
   beforeEach(() => {
     store = new KbStore();
     dify = {
-      upload: vi.fn(async (): Promise<DifyUploadedFile> => ({
-        id: 'dify-file-1',
-        name: '附录.pdf',
-        size: 1024,
-        source_url: null,
+      createDocument: vi.fn(async (): Promise<DifyCreateDocumentResult> => ({
+        document: { id: 'dify-doc-1', name: '附录.pdf', indexing_status: 'indexing' },
+        batch: 'batch-1',
       })),
-      download: vi.fn(async (): Promise<DifyDownloadedFile> => ({
+      downloadDocument: vi.fn(async (): Promise<DifyDownloadedFile> => ({
         buffer: Buffer.from('%PDF-1.4 from dify'),
         contentType: 'application/pdf',
       })),
@@ -94,62 +95,108 @@ describe('KbDocumentService', () => {
       originalname: '附录.pdf', size: 2 * 1024 * 1024, mimetype: 'application/pdf',
       buffer: Buffer.from('%PDF-1.4 test'),
     };
-    const attachment = await service.addAttachment('d3', file, lin);
+    const attachment = await service.addAttachment('d3', file, 'dataset-1', lin);
     expect(attachment.ext).toBe('PDF');
-    expect(attachment.difyFileId).toBe('dify-file-1');
+    expect(attachment.difyFileId).toBe('dify-doc-1');
+    expect(attachment.difyDatasetId).toBe('dataset-1');
     expect(attachment.url).toBe(`/api/kb/documents/d3/attachments/${attachment.id}/download`);
-    expect(dify.upload).toHaveBeenCalledWith({
+    expect(dify.createDocument).toHaveBeenCalledWith({
       buffer: file.buffer,
       filename: '附录.pdf',
       mimetype: 'application/pdf',
-      user: lin.mobile,
+      datasetId: 'dataset-1',
     });
     expect(service.getAttachment('d3', attachment.id, lin).id).toBe(attachment.id);
 
     await expect(
-      service.addAttachment('d3', { ...file, originalname: 'bad.exe' }, lin),
+      service.addAttachment('d3', file, '', lin),
+    ).rejects.toThrow(/缺少知识库 ID/);
+    await expect(
+      service.addAttachment('d3', file, '../bad', lin),
+    ).rejects.toThrow(/非法的知识库 ID/);
+    await expect(
+      service.addAttachment('d3', { ...file, originalname: 'bad.exe' }, 'dataset-1', lin),
     ).rejects.toThrow(BadRequestException);
     await expect(
-      service.addAttachment('d3', { ...file, size: 101 * 1024 * 1024 }, lin),
+      service.addAttachment('d3', { ...file, size: 101 * 1024 * 1024 }, 'dataset-1', lin),
     ).rejects.toThrow(BadRequestException);
     await expect(
-      service.addAttachment('d3', { ...file, buffer: undefined }, lin),
+      service.addAttachment('d3', { ...file, buffer: undefined }, 'dataset-1', lin),
     ).rejects.toThrow(BadRequestException);
     expect(() => service.removeAttachment('d3', attachment.id, lin)).not.toThrow();
     expect(() => service.removeAttachment('d3', attachment.id, lin)).toThrow(NotFoundException);
   });
 
-  it('保留 Dify 签名 URL 到 sourceUrl，下载走同域固定端点，Dify 失败时不写入文档', async () => {
-    dify.upload.mockResolvedValueOnce({
-      id: 'dify-file-2', name: '附录.pdf', size: 1024,
-      source_url: 'https://upload.dify.ai/files/dify-file-2?sign=abc',
+  it('上传后下载走同域固定端点并代理 Dify 知识库文档，Dify 失败时不写入文档', async () => {
+    dify.createDocument.mockResolvedValueOnce({
+      document: { id: 'dify-doc-2', name: '附录.pdf', indexing_status: 'indexing' },
+      batch: 'batch-2',
     });
     const ok = await service.addAttachment(
       'd3',
       { originalname: '附录.pdf', size: 1024, mimetype: 'application/pdf', buffer: Buffer.from('x') },
+      'dataset-1',
       lin,
     );
-    expect(ok.sourceUrl).toBe('https://upload.dify.ai/files/dify-file-2?sign=abc');
+    expect(ok.difyFileId).toBe('dify-doc-2');
     expect(ok.url).toBe(`/api/kb/documents/d3/attachments/${ok.id}/download`);
 
     const downloaded = await service.downloadAttachment('d3', ok.id, lin);
-    expect(dify.download).toHaveBeenCalledWith('dify-file-2');
+    expect(dify.downloadDocument).toHaveBeenCalledWith('dataset-1', 'dify-doc-2');
     expect(downloaded.filename).toBe('附录.pdf');
     expect(downloaded.file.contentType).toBe('application/pdf');
+
+    // 前端可通过查询参数覆盖下载所用的知识库 ID
+    await service.downloadAttachment('d3', ok.id, lin, 'dataset-override');
+    expect(dify.downloadDocument).toHaveBeenLastCalledWith('dataset-override', 'dify-doc-2');
 
     await expect(service.downloadAttachment('d3', ok.id, zhou)).rejects.toThrow(NotFoundException);
     await expect(service.downloadAttachment('d1', 'a1', lin)).rejects.toThrow(BadRequestException);
 
     const before = service.detail('d3', lin)!.attachments.length;
-    dify.upload.mockRejectedValueOnce(new BadGatewayException('Dify 返回 413'));
+    dify.createDocument.mockRejectedValueOnce(new BadGatewayException('Dify 返回 413'));
     await expect(
       service.addAttachment(
         'd3',
         { originalname: '附录.pdf', size: 1024, mimetype: 'application/pdf', buffer: Buffer.from('x') },
+        'dataset-1',
         lin,
       ),
     ).rejects.toThrow(BadGatewayException);
     expect(service.detail('d3', lin)!.attachments.length).toBe(before);
+  });
+
+  it('创建草稿携带 difyFileId 的附件可下载，未关联 Dify 或缺少 datasetId 报 400', async () => {
+    const doc = service.create(
+      {
+        title: '带附件文档', category: '技术方案', clearance: '内部', bodyHtml: '<p>x</p>',
+        attachments: [
+          {
+            name: '附录.pdf', ext: 'PDF', sizeMB: 1, version: 'v1',
+            difyFileId: 'dify-file-9', difyDatasetId: 'dataset-9',
+          },
+          { name: '无库附件.pdf', ext: 'PDF', sizeMB: 1, version: 'v1', difyFileId: 'dify-file-10' },
+          { name: '仅元信息.pdf', ext: 'PDF', sizeMB: 1, version: 'v1' },
+        ],
+      },
+      lin,
+    );
+    const [linked, noDataset, unlinked] = doc.attachments;
+    expect(linked.url).toBe(
+      `/api/kb/documents/${doc.id}/attachments/${linked.id}/download`,
+    );
+    const downloaded = await service.downloadAttachment(doc.id, linked.id, lin);
+    expect(dify.downloadDocument).toHaveBeenCalledWith('dataset-9', 'dify-file-9');
+    expect(downloaded.filename).toBe('附录.pdf');
+
+    await expect(service.downloadAttachment(doc.id, noDataset.id, lin))
+      .rejects.toThrow(/缺少知识库 ID/);
+    await service.downloadAttachment(doc.id, noDataset.id, lin, 'dataset-passed');
+    expect(dify.downloadDocument).toHaveBeenLastCalledWith('dataset-passed', 'dify-file-10');
+
+    await expect(service.downloadAttachment(doc.id, unlinked.id, lin)).rejects.toThrow(
+      BadRequestException,
+    );
   });
 
   it('multipart 中文文件名按 latin1 解码后能还原并正确转发 Dify', async () => {
@@ -165,10 +212,11 @@ describe('KbDocumentService', () => {
     const attachment = await service.addAttachment(
       'd3',
       { originalname: garbled, size: 1024, mimetype: 'application/pdf', buffer: Buffer.from('%PDF-1.4') },
+      'dataset-1',
       lin,
     );
     expect(attachment.name).toBe('附录说明.pdf');
-    expect(dify.upload.mock.calls.at(-1)?.[0].filename).toBe('附录说明.pdf');
+    expect(dify.createDocument.mock.calls.at(-1)?.[0].filename).toBe('附录说明.pdf');
   });
 
   it('版本记录对无权用户返回 404', () => {
